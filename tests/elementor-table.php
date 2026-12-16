@@ -41,7 +41,11 @@ table_check( ! class_exists( 'WooCommerce' ) && isset( $widgets['xw-table'] ) &&
 table_check( wp_style_is( 'xw-elementor-table', 'registered' ) && ! wp_style_is( 'xw-elementor-table', 'enqueued' ) && array( 'xw-elementor-table' ) === $widgets['xw-table']->get_style_depends(), 'styles load only when the widget is used' );
 $controls = $widgets['xw-table']->get_controls();
 table_check( isset( $controls['column_1_cells']['fields'], $controls['column_8_cells']['fields'] ) && ! $controls['column_1_cells']['prevent_empty'], 'each column has an independently editable cell list' );
-table_check( 'xw_table_text' === $controls['caption']['type'] && 'xw_table_text' === $controls['column_1_heading']['type'] && 'xw_table_text' === $controls['column_1_cells']['fields']['text']['type'], 'caption, headings and cells use the registered formatting control' );
+$caption_control = $controls['caption'];
+$heading_control = $controls['column_1_heading'];
+$cell_control = $controls['column_1_cells']['fields']['text'];
+table_check( 'xw_table_text' === $caption_control['type'] && false === $caption_control['show_formatting'], 'caption has an editable field without a formatting toolbar' );
+table_check( 'xw_table_text' === $heading_control['type'] && 'xw_table_text' === $cell_control['type'] && ( $heading_control['show_formatting'] ?? true ) && ( $cell_control['show_formatting'] ?? true ), 'headers and cells keep the formatting toolbar' );
 table_check( 'hidden' === $widgets['xw-table']->get_controls( 'column_1_head_align' )['type'] && 'hidden' === $widgets['xw-table']->get_controls( 'column_1_body_align' )['type'] && $widgets['xw-table']->get_controls( 'heading_alignment' ) && $widgets['xw-table']->get_controls( 'body_alignment' ), 'alignment controls are visible only in Style, with saved column alignment retained' );
 
 $fit = table_widget( 'tableqa01', array(
@@ -69,6 +73,12 @@ table_check( 2 === $xpath->query( '//thead/tr/th[@scope="col"]' )->length && 2 =
 table_check( str_contains( $markup, "Line 1\nLine 2" ) && str_contains( $markup, '&lt;b&gt;Plain text&lt;/b&gt;' ) && str_contains( $markup, 'Products &lt;&amp;&gt;' ), 'line breaks are preserved and table content is escaped' );
 table_check( str_contains( $markup, 'calc(100% * var(--xw-table-weight-1, 2) / (var(--xw-table-weight-1, 2) + var(--xw-table-weight-2, 1)))' ) && ! str_contains( $markup, 'tabindex=' ), 'column widths use relative weights and fit layout does not add a focus stop' );
 table_check( str_contains( $markup, '<b>Description</b> <u>and details</u>' ) && '<i>Text</i><br>' === XW_Elementor_Table_Text_Control::format( 'xw-table-rich-v1:<i class="example">Text</i><br><span></span>' ), 'rich text renders only its supported tags without attributes' );
+$figma_metadata = '<span data-metadata="<!--(figmeta)dGVzdA==(/figmeta)-->"></span>';
+$figma_buffer = '<span data-buffer="<!--(figma)' . str_repeat( 'dGVz', 14000 ) . '(/figma)-->"></span>';
+$format = array( 'XW_Elementor_Table_Text_Control', 'format' );
+table_check( 'Portable &amp; base stations' === $format( 'Portable ' . $figma_metadata . $figma_buffer . '& base stations' ), 'Figma metadata already saved as text is removed without losing the visible words' );
+table_check( '<b>Warranty</b>' === $format( 'xw-table-rich-v1:' . esc_html( $figma_metadata ) . '<b>Warranty</b>' ) && '' === $format( $figma_buffer ), 'escaped Figma metadata is removed from formatted text and a metadata-only field stays empty' );
+table_check( '&lt;span data-metadata=&quot;Example&quot;&gt;&lt;/span&gt;' === $format( '<span data-metadata="Example"></span>' ), 'unrelated literal text is still escaped and displayed' );
 
 $scroll = table_widget( 'tableqa02', array( 'column_count' => '1', 'narrow_layout' => 'scroll', 'striped' => '', 'column_1_cells' => array(), 'column_2_heading' => 'Hidden', 'grid_lines' => 'none' ) );
 $markup = table_html( $scroll );
