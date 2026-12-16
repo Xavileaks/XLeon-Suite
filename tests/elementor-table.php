@@ -46,6 +46,7 @@ $heading_control = $controls['column_1_heading'];
 $cell_control = $controls['column_1_cells']['fields']['text'];
 table_check( 'xw_table_text' === $caption_control['type'] && false === $caption_control['show_formatting'], 'caption has an editable field without a formatting toolbar' );
 table_check( 'xw_table_text' === $heading_control['type'] && 'xw_table_text' === $cell_control['type'] && ( $heading_control['show_formatting'] ?? true ) && ( $cell_control['show_formatting'] ?? true ), 'headers and cells keep the formatting toolbar' );
+table_check( ! empty( $cell_control['show_image'] ) && empty( $heading_control['show_image'] ) && empty( $caption_control['show_image'] ) && 'media' === $controls['column_1_cells']['fields']['image']['type'], 'only cells offer the image picker with a native media setting' );
 table_check( 'hidden' === $widgets['xw-table']->get_controls( 'column_1_head_align' )['type'] && 'hidden' === $widgets['xw-table']->get_controls( 'column_1_body_align' )['type'] && $widgets['xw-table']->get_controls( 'heading_alignment' ) && $widgets['xw-table']->get_controls( 'body_alignment' ), 'alignment controls are visible only in Style, with saved column alignment retained' );
 
 $fit = table_widget( 'tableqa01', array(
@@ -79,6 +80,19 @@ $format = array( 'XW_Elementor_Table_Text_Control', 'format' );
 table_check( 'Portable &amp; base stations' === $format( 'Portable ' . $figma_metadata . $figma_buffer . '& base stations' ), 'Figma metadata already saved as text is removed without losing the visible words' );
 table_check( '<b>Warranty</b>' === $format( 'xw-table-rich-v1:' . esc_html( $figma_metadata ) . '<b>Warranty</b>' ) && '' === $format( $figma_buffer ), 'escaped Figma metadata is removed from formatted text and a metadata-only field stays empty' );
 table_check( '&lt;span data-metadata=&quot;Example&quot;&gt;&lt;/span&gt;' === $format( '<span data-metadata="Example"></span>' ), 'unrelated literal text is still escaped and displayed' );
+
+$image_table = table_widget( 'tableqa03', array(
+    'column_count' => '1',
+    'column_1_cells' => array(
+        array( 'text' => 'xw-table-rich-v1:<b>Portable radio</b>', 'image' => array( 'url' => 'https://example.com/radio.jpg' ) ),
+        array( 'image' => array( 'url' => 'https://example.com/station.jpg' ) ),
+        array( 'text' => 'Text only', 'image' => array( 'url' => 'javascript:example()' ) ),
+    ),
+) );
+@$document->loadHTML( '<meta charset="utf-8">' . table_html( $image_table ) );
+$xpath = new DOMXPath( $document );
+table_check( 'Portable radio' === $xpath->evaluate( 'string(//tbody/tr[1]/td//b)' ) && 'https://example.com/radio.jpg' === $xpath->evaluate( 'string(//tbody/tr[1]/td//img/@src)' ), 'a cell displays its formatted text and its image together' );
+table_check( 'https://example.com/station.jpg' === $xpath->evaluate( 'string(//tbody/tr[2]/td//img/@src)' ) && 0 === $xpath->query( '//tbody/tr[3]/td//img' )->length, 'image-only cells work and invalid media URLs are ignored' );
 
 $scroll = table_widget( 'tableqa02', array( 'column_count' => '1', 'narrow_layout' => 'scroll', 'striped' => '', 'column_1_cells' => array(), 'column_2_heading' => 'Hidden', 'grid_lines' => 'none' ) );
 $markup = table_html( $scroll );
