@@ -1,0 +1,73 @@
+<?php
+/** Local integration with the Elementor editor registration and frontend renderer. */
+if ( PHP_SAPI !== 'cli' || empty( $argv[1] ) ) { exit( "Supply an isolated WordPress directory.\n" ); }
+$suite = 'creativepear' === ( $argv[2] ?? '' ) ? 'build/creativepear-suite/creativepear-suite.php' : 'xleon-suite.php';
+$enabled = 'off' !== ( $argv[3] ?? '' );
+$GLOBALS['wp_filter']['option_active_plugins'][10][] = array( 'function' => static function() { return array( 'elementor/elementor.php' ); }, 'accepted_args' => 1 );
+$GLOBALS['wp_filter']['pre_option_xw_settings'][10][] = array( 'function' => static function() use ( $enabled ) { return array( 'features' => array( 'elementor_table' => $enabled ? 1 : 0, 'elementor_wishlist' => 1 ) ); }, 'accepted_args' => 1 );
+$GLOBALS['wp_filter']['pre_http_request'][10][] = array( 'function' => static function() { return new WP_Error( 'local_qa' ); }, 'accepted_args' => 1 );
+require rtrim( $argv[1], '/\\' ) . '/wp-load.php';
+if ( 'local' !== wp_get_environment_type() ) { exit( 'Local environment required.' ); }
+require dirname( __DIR__ ) . '/' . $suite;
+
+function table_check( $ok, $label ) {
+    if ( ! $ok ) { throw new RuntimeException( $label ); }
+    echo "PASS: $label\n";
+}
+
+function table_widget( $id, $settings ) {
+    return new XW_Elementor_Table_Widget( array( 'id' => $id, 'elType' => 'widget', 'widgetType' => 'xw-table', 'settings' => $settings ), array() );
+}
+
+function table_html( $widget ) {
+    ob_start();
+    $widget->render_content();
+    return ob_get_clean();
+}
+
+$groups = xw_get_feature_groups();
+table_check( 0 === xw_get_default_settings()['features']['elementor_table'] && in_array( 'elementor_table', $groups['elementor']['features'], true ), 'Table starts off and is controlled from Elementor' );
+table_check( xw_feature_enabled( 'elementor_wishlist' ) && in_array( 'elementor_wishlist', $groups['woocommerce']['features'], true ) && ! in_array( 'elementor_wishlist', $groups['elementor']['features'], true ), 'Wishlist moves to WooCommerce and uses the existing setting' );
+// Match the responsive control expansion used by Elementor's post CSS parser.
+Elementor\Plugin::$instance->breakpoints->set_responsive_control_duplication_mode( 'on' );
+$widgets = Elementor\Plugin::$instance->widgets_manager->get_widget_types();
+xw_register_elementor_table_styles();
+if ( ! $enabled ) {
+    table_check( ! isset( $widgets['xw-table'] ) && ! wp_style_is( 'xw-elementor-table', 'registered' ), 'disabled Table does not register its widget or CSS' );
+    exit;
+}
+
+table_check( ! class_exists( 'WooCommerce' ) && isset( $widgets['xw-table'] ) && isset( Elementor\Plugin::$instance->elements_manager->get_categories()['xw-suite'] ), 'Elementor Free registers Table in the suite category without WooCommerce' );
+table_check( wp_style_is( 'xw-elementor-table', 'registered' ) && ! wp_style_is( 'xw-elementor-table', 'enqueued' ) && array( 'xw-elementor-table' ) === $widgets['xw-table']->get_style_depends(), 'styles load only when the widget is used' );
+$controls = $widgets['xw-table']->get_controls();
+table_check( isset( $controls['column_1_cells']['fields'], $controls['column_8_cells']['fields'] ) && ! $controls['column_1_cells']['prevent_empty'], 'each column has an independently editable cell list' );
+
+$fit = table_widget( 'tableqa01', array(
+    'column_count' => '2',
+    'caption' => 'Products <&>',
+    'column_1_heading' => 'Description',
+    'column_1_cells' => array( array( 'text' => "Line 1\nLine 2" ), array( 'text' => 'Accessory' ) ),
+    'column_2_heading' => 'Details',
+    'column_2_cells' => array( array( 'text' => '<b>Plain text</b>' ) ),
+    'heading_background' => '#F3F4FC',
+    'striped_background' => '#E8EDF8',
+    'column_2_body_align_mobile' => 'center',
+    'grid_lines' => 'both',
+) );
+$markup = table_html( $fit );
+$document = new DOMDocument();
+@$document->loadHTML( '<meta charset="utf-8">' . $markup );
+$xpath = new DOMXPath( $document );
+table_check( 2 === $xpath->query( '//thead/tr/th[@scope="col"]' )->length && 2 === $xpath->query( '//tbody/tr' )->length && '' === $xpath->evaluate( 'string(//tbody/tr[2]/td[2])' ), 'semantic headers and equal row widths with an incomplete column' );
+table_check( str_contains( $markup, "Line 1\nLine 2" ) && str_contains( $markup, '&lt;b&gt;Plain text&lt;/b&gt;' ) && str_contains( $markup, 'Products &lt;&amp;&gt;' ), 'line breaks are preserved and table content is escaped' );
+table_check( str_contains( $markup, 'width:66.6667%' ) && str_contains( $markup, 'width:33.3333%' ) && ! str_contains( $markup, 'tabindex=' ), 'relative widths are normalized and fit layout does not add a focus stop' );
+
+$scroll = table_widget( 'tableqa02', array( 'column_count' => '1', 'narrow_layout' => 'scroll', 'striped' => '', 'column_1_cells' => array(), 'column_2_heading' => 'Hidden', 'grid_lines' => 'none' ) );
+$markup = table_html( $scroll );
+table_check( str_contains( $markup, 'xw-table--scroll' ) && str_contains( $markup, 'tabindex="0"' ) && ! str_contains( $markup, '<tbody>' ) && ! str_contains( $markup, 'Hidden' ) && ! str_contains( $markup, 'xw-table--striped' ), 'scroll layout is keyboard accessible and hidden columns and empty cell lists stay hidden' );
+
+Elementor\Core\Frontend\Performance::set_use_style_controls( true );
+$css = new Elementor\Core\Files\CSS\Post( 0 );
+$css->add_controls_stack_style_rules( $fit, $css->get_style_controls( $fit ), $fit->get_settings(), array( '{{WRAPPER}}' ), array( '#table-qa' ) );
+$rules = preg_replace( '/\s+/', '', (string) $css->get_stylesheet() );
+table_check( str_contains( $rules, '--xw-table-heading-bg:#F3F4FC' ) && str_contains( $rules, '--xw-table-even-bg:#E8EDF8' ) && preg_match( '/@media[^\{]+\{#table-qa[^\{]+\{--xw-column-body-align:center;/', $rules ), 'Elementor generates instance-specific header, alternating row and mobile column styles' );
