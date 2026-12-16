@@ -31,7 +31,7 @@ table_check( xw_feature_enabled( 'elementor_wishlist' ) && in_array( 'elementor_
 // Match the responsive control expansion used by Elementor's post CSS parser.
 Elementor\Plugin::$instance->breakpoints->set_responsive_control_duplication_mode( 'on' );
 $widgets = Elementor\Plugin::$instance->widgets_manager->get_widget_types();
-xw_register_elementor_table_styles();
+xw_register_elementor_table_assets();
 if ( ! $enabled ) {
     table_check( ! isset( $widgets['xw-table'] ) && ! wp_style_is( 'xw-elementor-table', 'registered' ), 'disabled Table does not register its widget or CSS' );
     exit;
@@ -41,17 +41,24 @@ table_check( ! class_exists( 'WooCommerce' ) && isset( $widgets['xw-table'] ) &&
 table_check( wp_style_is( 'xw-elementor-table', 'registered' ) && ! wp_style_is( 'xw-elementor-table', 'enqueued' ) && array( 'xw-elementor-table' ) === $widgets['xw-table']->get_style_depends(), 'styles load only when the widget is used' );
 $controls = $widgets['xw-table']->get_controls();
 table_check( isset( $controls['column_1_cells']['fields'], $controls['column_8_cells']['fields'] ) && ! $controls['column_1_cells']['prevent_empty'], 'each column has an independently editable cell list' );
+table_check( 'xw_table_text' === $controls['caption']['type'] && 'xw_table_text' === $controls['column_1_heading']['type'] && 'xw_table_text' === $controls['column_1_cells']['fields']['text']['type'], 'caption, headings and cells use the registered formatting control' );
+table_check( 'hidden' === $widgets['xw-table']->get_controls( 'column_1_head_align' )['type'] && 'hidden' === $widgets['xw-table']->get_controls( 'column_1_body_align' )['type'] && $widgets['xw-table']->get_controls( 'heading_alignment' ) && $widgets['xw-table']->get_controls( 'body_alignment' ), 'alignment controls are visible only in Style, with saved column alignment retained' );
 
 $fit = table_widget( 'tableqa01', array(
     'column_count' => '2',
     'caption' => 'Products <&>',
-    'column_1_heading' => 'Description',
+    'column_1_heading' => 'xw-table-rich-v1:<b>Description</b> <u>and details</u>',
+    'column_1_width_mobile' => 3,
     'column_1_cells' => array( array( 'text' => "Line 1\nLine 2" ), array( 'text' => 'Accessory' ) ),
     'column_2_heading' => 'Details',
     'column_2_cells' => array( array( 'text' => '<b>Plain text</b>' ) ),
     'heading_background' => '#F3F4FC',
     'striped_background' => '#E8EDF8',
     'column_2_body_align_mobile' => 'center',
+    'narrow_layout_tablet' => 'scroll',
+    'scroll_minimum_tablet' => 650,
+    'narrow_layout_mobile' => 'fit',
+    'body_alignment_mobile' => 'right',
     'grid_lines' => 'both',
 ) );
 $markup = table_html( $fit );
@@ -60,14 +67,16 @@ $document = new DOMDocument();
 $xpath = new DOMXPath( $document );
 table_check( 2 === $xpath->query( '//thead/tr/th[@scope="col"]' )->length && 2 === $xpath->query( '//tbody/tr' )->length && '' === $xpath->evaluate( 'string(//tbody/tr[2]/td[2])' ), 'semantic headers and equal row widths with an incomplete column' );
 table_check( str_contains( $markup, "Line 1\nLine 2" ) && str_contains( $markup, '&lt;b&gt;Plain text&lt;/b&gt;' ) && str_contains( $markup, 'Products &lt;&amp;&gt;' ), 'line breaks are preserved and table content is escaped' );
-table_check( str_contains( $markup, 'width:66.6667%' ) && str_contains( $markup, 'width:33.3333%' ) && ! str_contains( $markup, 'tabindex=' ), 'relative widths are normalized and fit layout does not add a focus stop' );
+table_check( str_contains( $markup, 'calc(100% * var(--xw-table-weight-1, 2) / (var(--xw-table-weight-1, 2) + var(--xw-table-weight-2, 1)))' ) && ! str_contains( $markup, 'tabindex=' ), 'column widths use relative weights and fit layout does not add a focus stop' );
+table_check( str_contains( $markup, '<b>Description</b> <u>and details</u>' ) && '<i>Text</i><br>' === XW_Elementor_Table_Text_Control::format( 'xw-table-rich-v1:<i class="example">Text</i><br><span></span>' ), 'rich text renders only its supported tags without attributes' );
 
 $scroll = table_widget( 'tableqa02', array( 'column_count' => '1', 'narrow_layout' => 'scroll', 'striped' => '', 'column_1_cells' => array(), 'column_2_heading' => 'Hidden', 'grid_lines' => 'none' ) );
 $markup = table_html( $scroll );
-table_check( str_contains( $markup, 'xw-table--scroll' ) && str_contains( $markup, 'tabindex="0"' ) && ! str_contains( $markup, '<tbody>' ) && ! str_contains( $markup, 'Hidden' ) && ! str_contains( $markup, 'xw-table--striped' ), 'scroll layout is keyboard accessible and hidden columns and empty cell lists stay hidden' );
+table_check( str_contains( $markup, 'xw-table--scroll' ) && str_contains( $markup, 'data-scroll-label=' ) && ! str_contains( $markup, '<tbody>' ) && ! str_contains( $markup, 'Hidden' ) && ! str_contains( $markup, 'xw-table--striped' ), 'scroll layout provides a region label and hidden columns and empty cell lists stay hidden' );
 
 Elementor\Core\Frontend\Performance::set_use_style_controls( true );
 $css = new Elementor\Core\Files\CSS\Post( 0 );
 $css->add_controls_stack_style_rules( $fit, $css->get_style_controls( $fit ), $fit->get_settings(), array( '{{WRAPPER}}' ), array( '#table-qa' ) );
 $rules = preg_replace( '/\s+/', '', (string) $css->get_stylesheet() );
-table_check( str_contains( $rules, '--xw-table-heading-bg:#F3F4FC' ) && str_contains( $rules, '--xw-table-even-bg:#E8EDF8' ) && preg_match( '/@media[^\{]+\{#table-qa[^\{]+\{--xw-column-body-align:center;/', $rules ), 'Elementor generates instance-specific header, alternating row and mobile column styles' );
+table_check( str_contains( $rules, '--xw-table-heading-bg:#F3F4FC' ) && str_contains( $rules, '--xw-table-even-bg:#E8EDF8' ) && str_contains( $rules, '#table-qa.xw-table__column-2{--xw-column-body-align:center;}' ), 'Elementor generates instance-specific header, alternating row and mobile column styles' );
+table_check( str_contains( $rules, '--xw-table-min-width:var(--xw-table-scroll-width,520px)' ) && str_contains( $rules, '--xw-table-overflow-x:auto;' ) && str_contains( $rules, '--xw-table-overflow-x:clip;' ) && str_contains( $rules, '--xw-table-scroll-width:650px;' ) && str_contains( $rules, '--xw-table-weight-1:clamp(1,3,20);' ) && str_contains( $rules, '--xw-table-body-align:right;' ), 'Elementor generates separate responsive scroll, fit, width and alignment rules' );
